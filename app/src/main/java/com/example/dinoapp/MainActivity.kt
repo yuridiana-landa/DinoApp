@@ -21,7 +21,9 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -36,6 +38,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var auth: FirebaseAuth
     private lateinit var credentialManager: CredentialManager
     private lateinit var btnGoogle : ImageButton
+    // Atributo para el boton de GitHub
+    private lateinit var btnGithub : ImageButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +53,7 @@ class MainActivity : AppCompatActivity() {
         dbHelper = DatabaseHelper(this)
 
         btnGoogle = findViewById(R.id.btnGoogle)
+        btnGithub = findViewById(R.id.btnGithub)
         auth = FirebaseAuth.getInstance()
         credentialManager = CredentialManager.create(this)
 
@@ -59,6 +64,11 @@ class MainActivity : AppCompatActivity() {
 
         btnGoogle.setOnClickListener {
             iniciarSesionGoogle()
+        }
+
+        // Crear evento para iniciar sesion con GitHub
+        btnGithub.setOnClickListener {
+            iniciarSesionGithub()
         }
 
         //crear evento para ir a otra pantalla
@@ -83,17 +93,68 @@ class MainActivity : AppCompatActivity() {
         if (resultado) {
             Toast.makeText(this, "Bienvenido :D", Toast.LENGTH_SHORT).show()
 
-            val nombreReal = dbHelper.obtenerNombreUsuario(identificador) ?: "Usuario"
+            // Si habia una sesion activa en Firebase (Google/GitHub), la cerramos para usar la local
+            if (auth.currentUser != null) {
+                auth.signOut()
+            }
+
+            //Guarda el nombre de usuario
+            val nombreReal = dbHelper.obtenerNombreUsuario(identificador) ?: identificador
+
+            // Guardar clave unica de la cuenta para separar sus favoritos
+            val claveUsuario = identificador.trim().lowercase()
+            val prefs = getSharedPreferences("DinoAppSession", MODE_PRIVATE)
+            prefs.edit()
+                .putString("ACTIVE_USER_NAME", nombreReal)
+                .putString("ACTIVE_USER_KEY", claveUsuario)
+                .apply()
 
             val intent = Intent(this, HomeActivity::class.java).apply {
                 putExtra("EXTRA_USER_NAME", nombreReal)
             }
-
             startActivity(intent)
             finish()
+
         } else {
             Toast.makeText(this, "Usuario/Correo o contraseña incorrectos", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // Metodo para iniciar sesion con GitHub en Firebase
+    private fun iniciarSesionGithub() {
+        val provider = OAuthProvider.newBuilder("github.com")
+
+        auth.startActivityForSignInWithProvider(this, provider.build())
+            .addOnSuccessListener {
+                //Crear variable que guarde la informacion del usuario
+                val usuario = auth.currentUser
+
+                val nombreMostrar = usuario?.displayName
+                    ?.takeIf { it.isNotBlank() }
+                    ?: usuario?.email?.substringBefore("@")
+                    ?: "Usuario GitHub"
+
+                Toast.makeText(this, "Bienvenido $nombreMostrar", Toast.LENGTH_SHORT).show()
+
+                // Actualizar la sesion activa en SharedPreferences con la cuenta de GitHub
+
+                // Guardar clave unica de la cuenta para separar sus favoritos
+                val claveUsuario = (usuario?.uid ?: usuario?.email ?: nombreMostrar).trim().lowercase()
+                val prefs = getSharedPreferences("DinoAppSession", MODE_PRIVATE)
+                prefs.edit()
+                    .putString("ACTIVE_USER_NAME", nombreMostrar)
+                    .putString("ACTIVE_USER_KEY", claveUsuario)
+                    .apply()
+
+                val intent = Intent(this, HomeActivity::class.java).apply {
+                    putExtra("EXTRA_USER_NAME", nombreMostrar)
+                }
+                startActivity(intent)
+                finish()
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Error al iniciar sesion con GitHub", Toast.LENGTH_SHORT).show()
+            }
     }
 
     private fun autenticarFirebase(idToken: String){
@@ -102,16 +163,33 @@ class MainActivity : AppCompatActivity() {
 
         auth.signInWithCredential(credencialFirebase).addOnCompleteListener(this) {
 
-            inicio ->
+                inicio ->
 
             //Validar que el inicio de sesion del usuario haya sido correcto
             if(inicio.isSuccessful) {
                 //Crear variable que guarde la informacion del usuario
                 val usuario = auth.currentUser
 
-                Toast.makeText(this, "Bienvenido ${usuario?.displayName}", Toast.LENGTH_SHORT).show()
+                val nombreMostrar = usuario?.displayName
+                    ?.takeIf { it.isNotBlank() }
+                    ?: usuario?.email?.substringBefore("@")
+                    ?: "Usuario Google"
 
-                intent = Intent(this, HomeActivity::class.java)
+                Toast.makeText(this, "Bienvenido $nombreMostrar", Toast.LENGTH_SHORT).show()
+
+                // Actualizar la sesion activa en SharedPreferences con la cuenta de Google
+
+                // Guardar clave unica de la cuenta para separar sus favoritos
+                val claveUsuario = (usuario?.uid ?: usuario?.email ?: nombreMostrar).trim().lowercase()
+                val prefs = getSharedPreferences("DinoAppSession", MODE_PRIVATE)
+                prefs.edit()
+                    .putString("ACTIVE_USER_NAME", nombreMostrar)
+                    .putString("ACTIVE_USER_KEY", claveUsuario)
+                    .apply()
+
+                val intent = Intent(this, HomeActivity::class.java).apply {
+                    putExtra("EXTRA_USER_NAME", nombreMostrar)
+                }
                 startActivity(intent)
                 finish()
             } else {
@@ -173,11 +251,21 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
 
-        //Info del usuario actual
+        //Info del usuario actual en Firebase
         val usuarioActual = auth.currentUser
 
         if(usuarioActual != null) {
-            val intent = Intent(this, HomeActivity::class.java)
+            val prefs = getSharedPreferences("DinoAppSession", MODE_PRIVATE)
+            val nombreGuardado = prefs.getString("ACTIVE_USER_NAME", null)
+
+            val nombreMostrar = nombreGuardado
+                ?: usuarioActual.displayName?.takeIf { it.isNotBlank() }
+                ?: usuarioActual.email?.substringBefore("@")
+                ?: "Usuario"
+
+            val intent = Intent(this, HomeActivity::class.java).apply {
+                putExtra("EXTRA_USER_NAME", nombreMostrar)
+            }
             startActivity(intent)
             finish()
         }

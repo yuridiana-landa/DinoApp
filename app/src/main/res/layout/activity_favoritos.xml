@@ -48,6 +48,7 @@
     </LinearLayout>
 
     <androidx.cardview.widget.CardView
+        android:id="@+id/cardFavoritos"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:layout_marginTop="16dp"
@@ -66,6 +67,7 @@
             android:fillViewport="true">
 
             <LinearLayout
+                android:id="@+id/contenedorFavoritosBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@drawable/elementcolor"
@@ -73,9 +75,10 @@
                 android:paddingStart="20dp"
                 android:paddingTop="20dp"
                 android:paddingEnd="20dp"
-                android:paddingBottom="105dp" >
+                android:paddingBottom="105dp">
 
                 <TextView
+                    android:id="@+id/tvTituloFavoritos"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/kavoon"

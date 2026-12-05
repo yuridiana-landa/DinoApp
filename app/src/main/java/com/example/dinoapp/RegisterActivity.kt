@@ -40,7 +40,7 @@ class RegisterActivity : AppCompatActivity() {
         enableEdgeToEdge()
         setContentView(R.layout.activity_register)
 
-        val tvCrearCuenta = findViewById<TextView>(R.id.tvCrearCuenta)
+        val tvIniciarSesion = findViewById<TextView>(R.id.tvIniciarSesion)
         etCorreo = findViewById(R.id.etCorreo)
         etUsuario = findViewById(R.id.etUsuario)
         etPassword = findViewById(R.id.etPassword)
@@ -53,8 +53,8 @@ class RegisterActivity : AppCompatActivity() {
             registrarUsuario()
         }
 
-        tvCrearCuenta.setOnClickListener {
-            val intent = Intent(this, RegisterActivity::class.java)
+        tvIniciarSesion.setOnClickListener {
+            val intent = Intent(this, MainActivity::class.java)
             startActivity(intent)
         }
 
@@ -138,7 +138,7 @@ class RegisterActivity : AppCompatActivity() {
 
         //Configurar la notificacion
         val notificacion = NotificationCompat.Builder(this, CANAL_ID)
-            .setSmallIcon(R.drawable.perfil)
+            .setSmallIcon(R.drawable.person)
             .setContentTitle("DinoApp")
             .setContentText("Has registrado una cuenta exitosamente")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

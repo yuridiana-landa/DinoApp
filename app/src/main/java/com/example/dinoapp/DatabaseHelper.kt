@@ -10,7 +10,7 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
 
     companion object {
         private const val DATABASE_NAME = "dinoapp.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
 
         //tabla
         private const val TABLE_USUARIOS = "usuarios"
@@ -21,26 +21,29 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
         private const val COL_CORREO = "correo"
         private const val COL_PASSWORD = "password"
 
-        //Tabla para guardar los favoritos
+        //Tabla para guardar los favoritos por cuenta
         private const val TABLE_FAVORITOS = "favoritos"
         private const val COL_ID_FAVORITO = "id"
+        private const val COL_USUARIO_KEY = "usuario_key"
         private const val COL_ID_DINO = "dino_id"
         private const val COL_IMAGEN = "imagen"
         private const val COL_NOMBRE = "nombre"
         private const val COL_INFO = "informacion"
 
         private const val CREATE_TABLE_FAVORITOS = """
-            CREATE TABLE $TABLE_FAVORITOS (
+            CREATE TABLE IF NOT EXISTS $TABLE_FAVORITOS (
                 $COL_ID_FAVORITO INTEGER PRIMARY KEY AUTOINCREMENT,
-                $COL_ID_DINO INTEGER UNIQUE NOT NULL,
+                $COL_USUARIO_KEY TEXT NOT NULL,
+                $COL_ID_DINO INTEGER NOT NULL,
                 $COL_IMAGEN TEXT,
                 $COL_NOMBRE TEXT NOT NULL,
-                $COL_INFO TEXT NOT NULL
+                $COL_INFO TEXT NOT NULL,
+                UNIQUE($COL_USUARIO_KEY, $COL_ID_DINO)
             )
         """
 
         private const val CREATE_TABLE_USUARIOS = """
-            CREATE TABLE $TABLE_USUARIOS (
+            CREATE TABLE IF NOT EXISTS $TABLE_USUARIOS (
                 $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
                 $COL_USUARIO TEXT NOT NULL UNIQUE,
                 $COL_CORREO TEXT NOT NULL UNIQUE,
@@ -58,7 +61,8 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
     //Metodo para actualizar la base de datos
     override fun onUpgrade(p0: SQLiteDatabase?, p1: Int, p2: Int) {
         // Validar la version actual de la base de datos
-        if(p1 < 2){
+        if (p1 < 3) {
+            p0?.execSQL("DROP TABLE IF EXISTS $TABLE_FAVORITOS")
             p0?.execSQL(CREATE_TABLE_FAVORITOS)
         }
     }
@@ -77,6 +81,7 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
         }
 
         val resultado = db.insert(TABLE_USUARIOS, null, datos)
+        db.close()
 
         return resultado != -1L
     }
@@ -118,11 +123,12 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
         return user
     }
 
-    //Metodo para insertar un registro desde la api
-    fun guardarDinoFavorito(idDino : Long, imagen : String, nombre : String, info : String) : Boolean {
+    //Metodo para insertar un registro desde la api asociado a la cuenta activa
+    fun guardarDinoFavorito(usuarioKey: String, idDino : Long, imagen : String, nombre : String, info : String) : Boolean {
         val db = writableDatabase
 
         val datos = ContentValues().apply {
+            put(COL_USUARIO_KEY, usuarioKey)
             put(COL_ID_DINO, idDino)
             put(COL_IMAGEN, imagen)
             put(COL_NOMBRE, nombre)
@@ -136,41 +142,43 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
             datos,
             SQLiteDatabase.CONFLICT_IGNORE)
 
+        db.close()
         return resultado != -1L
     }
 
-    //Metodo para eliminar un registro
-    fun eliminarDinoFavorito(idDino: Long) : Boolean {
+    //Metodo para eliminar un registro de la cuenta activa
+    fun eliminarDinoFavorito(usuarioKey: String, idDino: Long) : Boolean {
         val db = writableDatabase
 
         val resultado = db.delete(
             TABLE_FAVORITOS,
-            "$COL_ID_DINO = ?",
-            arrayOf(idDino.toString())
+            "$COL_USUARIO_KEY = ? AND $COL_ID_DINO = ?",
+            arrayOf(usuarioKey, idDino.toString())
         )
 
         db.close()
         return resultado > 0
     }
 
-    //Metodo para consular la informacion del api
-    fun existeDinoFav(idDino: Long) : Boolean {
+    //Metodo para consultar si existe en favoritos para la cuenta activa
+    fun existeDinoFav(usuarioKey: String, idDino: Long) : Boolean {
         val db = readableDatabase
 
         val cursor = db.rawQuery(
-            "SELECT $COL_ID_FAVORITO FROM $TABLE_FAVORITOS WHERE $COL_ID_DINO = ?",
-            arrayOf(idDino.toString())
+            "SELECT $COL_ID_FAVORITO FROM $TABLE_FAVORITOS WHERE $COL_USUARIO_KEY = ? AND $COL_ID_DINO = ?",
+            arrayOf(usuarioKey, idDino.toString())
         )
 
         val existe = cursor.moveToFirst()
 
         cursor.close()
+        db.close()
 
         return existe
     }
 
-    //Metodo para consultar toda la informacion del api
-    fun obtenerDinoFavorito() : List<DinoFavorito> {
+    //Metodo para consultar toda la informacion de favoritos de la cuenta activa
+    fun obtenerDinoFavorito(usuarioKey: String) : List<DinoFavorito> {
 
         //Crear lista
         val listaFavorito = mutableListOf<DinoFavorito>()
@@ -184,23 +192,24 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
                 $COL_NOMBRE,
                 $COL_INFO
             FROM $TABLE_FAVORITOS
+            WHERE $COL_USUARIO_KEY = ?
             ORDER BY $COL_ID_FAVORITO DESC
         """.trimIndent()
 
         //Crear cursor para acceder a la informacion
-        val cursor = db.rawQuery(query_sql, null)
+        val cursor = db.rawQuery(query_sql, arrayOf(usuarioKey))
 
         //Verificar si hubo resultados
         if(cursor.moveToFirst()){
 
-            //Ciclo para recorrer la informacion
+            //Ciclo para recorrer la informacion con los indices exactos
             do {
 
                 val dino = DinoFavorito(
-                    dinoID = cursor.getLong(0),
-                    imagen = cursor.getString(1) ?: "",
-                    nombre = cursor.getString(2) ?: "Dino desconocido",
-                    info = cursor.getString(3) ?: "Informacion desconocida"
+                    dinoID = cursor.getLong(1),
+                    imagen = cursor.getString(2) ?: "",
+                    nombre = cursor.getString(3) ?: "Dino desconocido",
+                    info = cursor.getString(4) ?: "Informacion desconocida"
                 )
 
                 //Guardar variable como un elemento mas de la lista
@@ -211,6 +220,7 @@ class DatabaseHelper(context : Context) : SQLiteOpenHelper(context, DATABASE_NAM
         }
 
         cursor.close()
+        db.close()
         return listaFavorito
 
     }

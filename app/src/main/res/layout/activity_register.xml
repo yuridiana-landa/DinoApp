@@ -140,7 +140,7 @@
                 android:fontFamily="@font/kreon" />
 
             <TextView
-                android:id="@+id/tvCrearCuenta"
+                android:id="@+id/tvIniciarSesion"
                 android:layout_width="131dp"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"

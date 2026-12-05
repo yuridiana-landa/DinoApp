@@ -42,7 +42,7 @@ class LibrosActivity : AppCompatActivity() {
 
     private var dinoFavorito = false
     private lateinit var dbHelper: DatabaseHelper
-    private var dinosaurName: String = "Tiranosaurio"
+    private var currentImageUrl: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,11 +53,12 @@ class LibrosActivity : AppCompatActivity() {
         txtNombre = findViewById(R.id.txtNombre)
         txtInfo = findViewById(R.id.txtInfo)
         btnFavorito = findViewById(R.id.btnFavorito)
+        btnFavorito.isEnabled = false
 
         dbHelper = DatabaseHelper(this)
 
         // Obtenemos el nombre del dinosaurio enviado por el Intent
-        dinosaurName = intent.getStringExtra("EXTRA_DINOSAUR_NAME") ?: "Dino desconocido"
+        val dinosaurName = intent.getStringExtra("EXTRA_DINOSAUR_NAME") ?: "Dinosaurio desconocido"
 
         obtenerInfoDinosaurio(dinosaurName)
 
@@ -66,38 +67,37 @@ class LibrosActivity : AppCompatActivity() {
     }
 
     private fun obtenerInfoDinosaurio(name: String) {
-        val apiService = WikipediaApiService.create()
-
-        apiService.getDinosaurInfo(name).enqueue(object : Callback<WikiResponse> {
+        WikipediaApiService.create().getDinosaurInfo(name).enqueue(object : Callback<WikiResponse> {
             override fun onResponse(call: Call<WikiResponse>, response: Response<WikiResponse>) {
-                if (response.isSuccessful) {
-                    val wikiResponse = response.body()
-
-                    if (wikiResponse != null) {
-                        txtNombre.text = wikiResponse.title
-                        txtInfo.text = wikiResponse.extract
-
-                        val imageUrl = wikiResponse.thumbnail?.source ?: ""
-                        if (imageUrl.isNotEmpty()) {
-                            Glide.with(this@LibrosActivity)
-                                .load(imageUrl)
-                                .placeholder(android.R.drawable.ic_menu_gallery)
-                                .error(android.R.drawable.ic_dialog_alert)
-                                .centerCrop()
-                                .into(imgDino)
-                        } else {
-                            imgDino.setImageResource(android.R.drawable.ic_menu_gallery)
-                        }
-
-                        // Generamos un ID único basado en el nombre del dinosaurio para la BD
-                        val idDino = wikiResponse.title.hashCode().toLong()
-
-                        // Verificamos si ya está en favoritos una vez cargada la info
-                        configurarFavoritos(idDino)
-                    }
-                } else {
+                if (!response.isSuccessful) {
                     txtInfo.text = "No se encontró información detallada para este dinosaurio."
+                    return
                 }
+
+                val wikiResponse = response.body() ?: return
+                val tituloFinal = wikiResponse.title.ifBlank { name }
+                val extractoFinal = wikiResponse.extract.ifBlank { "Sin descripción disponible." }
+                currentImageUrl = wikiResponse.thumbnail?.source.orEmpty()
+
+                txtNombre.text = tituloFinal
+                txtInfo.text = extractoFinal
+
+                if (currentImageUrl.isNotEmpty()) {
+                    Glide.with(this@LibrosActivity)
+                        .load(currentImageUrl)
+                        .placeholder(android.R.drawable.ic_menu_gallery)
+                        .error(android.R.drawable.ic_dialog_alert)
+                        .centerCrop()
+                        .into(imgDino)
+                } else {
+                    imgDino.setImageResource(android.R.drawable.ic_menu_gallery)
+                }
+
+                // Generamos un ID único basado en el nombre del dinosaurio para la BD
+                val idDino = tituloFinal.trim().lowercase().hashCode().toLong()
+
+                // Verificamos si ya está en favoritos una vez cargada la info
+                configurarFavoritos(idDino, tituloFinal, extractoFinal)
             }
 
             override fun onFailure(call: Call<WikiResponse>, t: Throwable) {
@@ -106,51 +106,46 @@ class LibrosActivity : AppCompatActivity() {
         })
     }
 
-    private fun configurarFavoritos(idDino: Long) {
-        // Verificar si el dinosaurio se encuentra como favorito
-        dinoFavorito = dbHelper.existeDinoFav(idDino)
+    private fun obtenerClaveSesion(): String {
+        val prefs = getSharedPreferences("DinoAppSession", MODE_PRIVATE)
+        val claveGuardada = prefs.getString("ACTIVE_USER_KEY", null)
+        val nombreGuardado = prefs.getString("ACTIVE_USER_NAME", null)
+        return claveGuardada ?: nombreGuardado?.trim()?.lowercase() ?: "invitado"
+    }
+
+    private fun configurarFavoritos(idDino: Long, nombreDino: String, infoDino: String) {
+        val usuarioKey = obtenerClaveSesion()
+
+        //Verificar si el libro existe en favoritos para esta cuenta
+        dinoFavorito = dbHelper.existeDinoFav(usuarioKey, idDino)
         actualizarIcono()
+        btnFavorito.isEnabled = true
 
         btnFavorito.setOnClickListener {
             if (dinoFavorito) {
-                val eliminado = dbHelper.eliminarDinoFavorito(idDino)
-
-                if (eliminado) {
-
+                if (dbHelper.eliminarDinoFavorito(usuarioKey, idDino)) {
                     dinoFavorito = false
-                    btnFavorito.setImageResource(R.drawable.no_favorito)
+                    actualizarIcono()
                     Toast.makeText(this, "Dinosaurio eliminado de favoritos", Toast.LENGTH_SHORT).show()
-
                 }
-
             } else {
-
                 val guardado = dbHelper.guardarDinoFavorito(
-                    idDino,
-                    "",
-                    txtNombre.text.toString(),
-                    txtInfo.text.toString()
+                    usuarioKey = usuarioKey,
+                    idDino = idDino,
+                    imagen = currentImageUrl,
+                    nombre = nombreDino,
+                    info = infoDino
                 )
-
                 if (guardado) {
-
                     dinoFavorito = true
-                    btnFavorito.setImageResource(R.drawable.favorito)
-                    mostrarNoti()
+                    actualizarIcono()
                     Toast.makeText(this, "Dinosaurio agregado a favoritos", Toast.LENGTH_SHORT).show()
-
+                    mostrarNoti()
                 } else {
-
-                    Toast.makeText(this, "El dinosaurio ya esta en favoritos", Toast.LENGTH_SHORT).show()
-
+                    Toast.makeText(this, "El dinosaurio ya está en favoritos", Toast.LENGTH_SHORT).show()
                 }
-
             }
-
-            actualizarIcono()
-
         }
-
     }
 
     private fun actualizarIcono() {
@@ -210,7 +205,7 @@ class LibrosActivity : AppCompatActivity() {
 
         //Configurar la notificacion
         val notificacion = NotificationCompat.Builder(this, CANAL_ID)
-            .setSmallIcon(R.drawable.perfil)
+            .setSmallIcon(R.drawable.star)
             .setContentTitle("DinoApp")
             .setContentText("Has agregado un dinosaurio a favoritos")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

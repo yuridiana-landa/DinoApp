@@ -8,8 +8,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.lifecycleScope
 import com.bumptech.glide.Glide
@@ -54,12 +52,21 @@ class HomeActivity : AppCompatActivity() {
         credentialManager = CredentialManager.create(this)
 
         // Realizamos las 3 consultas múltiples por cada era geológica
-        cargarEra(listOf("Coelophysis", "Plateosaurus", "Herrerasaurus"), contenedorTriasico)
-        cargarEra(listOf("Diplodocus", "Brachiosaurus", "Stegosaurus"), contenedorJurasico)
-        cargarEra(listOf("Tiranosaurio", "Triceratops", "Velociraptor"), contenedorCretacico)
+        cargarEra(listOf("Coelophysis", "Plateosaurus", "Herrerasaurus", "Eoraptor"), contenedorTriasico)
+        cargarEra(listOf("Diplodocus", "Brachiosaurus", "Stegosaurus", "Allosaurus"), contenedorJurasico)
+        cargarEra(listOf("Tiranosaurio", "Triceratops", "Velociraptor", "Spinosaurus"), contenedorCretacico)
 
         menuNavegacion()
 
+    }
+
+    //Asegura recuperar el nombre de usuario guardado
+    override fun onResume() {
+        super.onResume()
+        val prefs = getSharedPreferences("DinoAppSession", MODE_PRIVATE)
+        val nombreGuardado = prefs.getString("ACTIVE_USER_NAME", null)
+        val nombreIntent = intent.getStringExtra("EXTRA_USER_NAME")
+        tvNombre.text = nombreGuardado ?: nombreIntent ?: "Usuario"
     }
 
     private fun cargarEra(nombresDinos: List<String>, contenedor: LinearLayout) {
